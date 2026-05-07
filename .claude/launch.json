@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "Web UI (Backtesting)",
+      "runtimeExecutable": "/Users/gpp/Programmazione/Trading/In lavorazione/Trading_AI_App_V4/.venv/bin/python3",
+      "runtimeArgs": ["frontend/app_web.py"],
+      "port": 5001
+    },
+    {
+      "name": "CLI Analysis",
+      "runtimeExecutable": "/Users/gpp/Programmazione/Trading/In lavorazione/Trading_AI_App_V4/.venv/bin/python3",
+      "runtimeArgs": ["app.py"],
+      "port": null
+    },
+    {
+      "name": "Single Agent Test",
+      "runtimeExecutable": "/Users/gpp/Programmazione/Trading/In lavorazione/Trading_AI_App_V4/.venv/bin/python3",
+      "runtimeArgs": ["agents/supervisor_agent.py"],
+      "port": null
+    }
+  ]
+}

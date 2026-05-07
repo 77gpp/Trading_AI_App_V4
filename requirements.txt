@@ -1,0 +1,39 @@
+# Core
+pandas>=2.0.0
+numpy>=1.24.0
+loguru>=0.7.0
+python-dotenv>=1.0.0
+
+# Web Framework
+flask>=2.3.0
+flask-cors>=4.0.0
+
+# Finance
+yfinance>=0.2.0
+
+# Agno Framework (Agente Multi-Agente)
+agno>=1.0.0
+sqlalchemy>=2.0.0
+chromadb>=0.4.0
+google-genai>=0.1.0
+duckduckgo-search>=6.0.0
+
+# SDK e Provider
+google-generativeai>=0.4.0
+groq>=0.9.0
+openai>=1.0.0
+pypdf>=4.0.0
+alpaca-py>=0.20.0
+json_repair>=0.59.0
+
+# V6 — Nuovi agenti specialist (intermarket, volatility, sentiment, fundamentals)
+requests>=2.31.0
+fear-and-greed>=0.4.0
+pandas-datareader>=0.10.0
+
+# V7 — OpenBB data layer (FMP + FRED + SEC/EDGAR)
+# Installazione: pip install openbb openbb-fmp openbb-fred
+# Opzionale SEC: pip install openbb-sec
+openbb>=4.0.0
+openbb-fmp>=1.0.0
+openbb-fred>=1.0.0
