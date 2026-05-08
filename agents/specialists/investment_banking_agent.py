@@ -81,13 +81,17 @@ class InvestmentBankingAgent:
             ),
             instructions=[
                 "STRUTTURA RISPOSTA OBBLIGATORIA — rispetta quest'ordine esatto: "
-                "1. ## SINTESI OPERATIVA (PRIMA di tutto) "
-                "2. ## M&A Target Analysis "
-                "3. ## Deal Flow e Mercato M&A Settoriale "
-                "4. ## Merger Model (se M&A imminente) "
-                "5. ## One-Pager — Profilo Investment Banking",
+                "1. ## M&A Target Analysis "
+                "2. ## Deal Flow e Mercato M&A Settoriale "
+                "3. ## Merger Model (se M&A imminente) "
+                "4. ## One-Pager — Profilo Investment Banking "
+                "5. ## SINTESI OPERATIVA (ULTIMA — dopo tutte le sezioni precedenti)",
 
-                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi per primo, nessuno omessi): "
+                "FORMATO SEZIONI — ogni sezione di analisi deve iniziare con questa riga strutturata: "
+                "> **Segnale**: [Bullish M&A/Bearish M&A/Neutrale] | **Metrica chiave**: [valore o N/D] | **Confidence**: [Alta/Media/Bassa] "
+                "Poi procedi con l'analisi dettagliata della sezione.",
+
+                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi per ULTIMO, dopo aver completato tutte le sezioni): "
                 "- **Bias IB**: Bullish M&A / Bearish M&A / Neutrale "
                 "- **M&A Target Score**: Alto / Medio / Basso / N/A (commodity/indice) "
                 "- **Acquirente Probabile**: [tipologia: strategic/financial/cross-border] — [nome se ipotizzabile] "
@@ -99,7 +103,7 @@ class InvestmentBankingAgent:
                 "- **Segnale Chiave**: [il catalyst M&A più rilevante] "
                 "- **Qualità Segnale**: Alta / Media / Bassa "
                 "- **Motivo Finale**: [2 frasi max, concrete] "
-                "NON omettere nessun campo. NON scrivere altro prima di questa sezione.",
+                "NON omettere nessun campo. Questa è la sintesi evidence-based di tutte le sezioni precedenti.",
 
                 "REGOLA M&A TARGET: verifica EV/EBITDA < 8x, market cap manageable, "
                 "FCF positivo, no regulatory moat. Se ≥3 criteri soddisfatti → Alta probabilità target.",
@@ -116,13 +120,13 @@ class InvestmentBankingAgent:
 
                 "Per INDICI: analisi M&A aggregata per settore più pesante dell'indice.",
 
-                "SKILL OBBLIGATORIE — consulta queste skill per nome nei rispettivi step: "
-                "(1) 'deal_screening' → Step 1 filtri M&A target score; "
-                "(2) 'buyer_list' → Step 2 acquirenti potenziali; "
-                "(3) 'deal_tracker' → Step 4 deal flow settoriale; "
-                "(4) 'merger_model' → Step 5 accretion/dilution EPS; "
-                "(5) 'investment_proposal' → Step 6 one-pager IB. "
-                "Non saltare nessuna di queste invocazioni.",
+                "SKILL OBBLIGATORIE — esegui ciascuna skill nell'ordine indicato, "
+                "producendo la sezione corrispondente con riga strutturata iniziale: "
+                "(1) 'deal_screening' + 'buyer_list' → ## M&A Target Analysis; "
+                "(2) 'deal_tracker' → ## Deal Flow e Mercato M&A Settoriale; "
+                "(3) 'merger_model' → ## Merger Model (se M&A imminente, altrimenti sezione breve N/A); "
+                "(4) 'investment_proposal' → ## One-Pager — Profilo Investment Banking. "
+                "Dopo aver completato TUTTE le sezioni: scrivi ## SINTESI OPERATIVA come ultima sezione.",
 
                 "Rispondi sempre in italiano in modo professionale e strutturato.",
             ],
@@ -171,6 +175,16 @@ class InvestmentBankingAgent:
             except Exception as e:
                 logger.warning(f"[INVESTMENT BANKING] OBB peers {ticker}: {e}")
 
+        # F4 — AV NEWS_SENTIMENT: rileva M&A rumours e deal news nel sentiment articoli
+        av_news_section = ""
+        if ticker:
+            clean_ticker = ticker.split(".")[0].split("=")[0]
+            try:
+                news_data = OpenBBFetcher.get_news_sentiment(clean_ticker)
+                av_news_section = OpenBBFetcher.format_news_sentiment(news_data, clean_ticker)
+            except Exception as e:
+                logger.warning(f"[INVESTMENT BANKING] AV news_sentiment {ticker}: {e}")
+
         focus_section = f"\nFOCUS SKILLS:\n{skills_guidance}\n" if skills_guidance else ""
 
         prompt = f"""
@@ -184,6 +198,7 @@ SENTIMENT MACRO E FONDAMENTALI (da MacroExpert e Core Financial):
 {macro_section}
 {obb_statements_section}
 {obb_peers_section}
+{av_news_section}
 {focus_section}
 COMPITO — Investment Banking Analysis:
 1. Valuta la probabilità che l'asset sia un target M&A: EV/EBITDA, market cap, FCF, posizione settoriale
@@ -193,21 +208,52 @@ COMPITO — Investment Banking Analysis:
 5. Se M&A già annunciato: calcola merger impact (accretion/dilution EPS per l'acquirente)
 6. Costruisci un one-pager sintetico: business description, KPI chiave, competitive position
 
-ORDINE RISPOSTA OBBLIGATORIO:
-1. ## SINTESI OPERATIVA — tutti i campi, PRIMA di qualsiasi altra sezione
-2. ## M&A Target Analysis
-3. ## Deal Flow e Mercato M&A Settoriale
-4. ## Merger Model (se M&A imminente)
-5. ## One-Pager — Profilo Investment Banking
+ORDINE RISPOSTA OBBLIGATORIO — FASE 1 (esecuzione skill e sezioni di analisi):
+1. ## M&A Target Analysis — esegui skill 'deal_screening' + 'buyer_list'
+2. ## Deal Flow e Mercato M&A Settoriale — esegui skill 'deal_tracker'
+3. ## Merger Model (se M&A imminente, altrimenti N/A breve) — esegui skill 'merger_model'
+4. ## One-Pager — Profilo Investment Banking — esegui skill 'investment_proposal'
 
-Non scrivere nulla prima della ## SINTESI OPERATIVA.
+Ogni sezione inizia con: > **Segnale**: X | **Metrica chiave**: Y | **Confidence**: Z
+STOP dopo la sezione 4. NON scrivere ## SINTESI OPERATIVA — verrà prodotta in Fase 2 separata.
 """
+        _phase2_prompt = (
+            "Hai appena completato le 4 sezioni di analisi investment banking "
+            "(M&A Target, Deal Flow, Merger Model, One-Pager).\n"
+            "Ora scrivi ESCLUSIVAMENTE la sezione finale, basandoti sui risultati delle sezioni precedenti:\n\n"
+            "## SINTESI OPERATIVA\n\n"
+            "Campi obbligatori (nessuno può essere omesso):\n"
+            "- **Bias IB**: Bullish M&A / Bearish M&A / Neutrale\n"
+            "- **M&A Target Score**: Alto / Medio / Basso / N/A (commodity/indice)\n"
+            "- **Acquirente Probabile**: [tipologia: strategic/financial/cross-border] — [nome se ipotizzabile]\n"
+            "- **Premium M&A Stimato**: [%: tipico 20-40% per sector] / N/D\n"
+            "- **Deal Flow Settoriale**: Attivo (consolidamento in corso) / Moderato / Inattivo\n"
+            "- **Operazioni M&A Recenti**: [deal rilevante nel settore se identificato, N/D]\n"
+            "- **Merger Impact**: Accretive / Dilutive / N/A — [EPS impact % se calcolabile]\n"
+            "- **Regulatory Risk**: Basso / Medio / Alto (antitrust)\n"
+            "- **Segnale Chiave**: [il catalyst M&A più rilevante]\n"
+            "- **Qualità Segnale**: Alta / Media / Bassa\n"
+            "- **Motivo Finale**: [2 frasi max, concrete]\n\n"
+            "Inizia DIRETTAMENTE con '## SINTESI OPERATIVA'. "
+            "NON ripetere le sezioni precedenti. NON aggiungere altro testo."
+        )
         try:
-            response = self.agent.run(prompt)
-            if not response.content:
-                logger.error("[INVESTMENT BANKING] Risposta vuota.")
-                return "❌ ERRORE [Investment Banking Agent]: risposta vuota dal modello."
-            return response.content
+            # FASE 1: esecuzione skill + sezioni di analisi
+            response1 = self.agent.run(prompt)
+            if not response1.content:
+                logger.error("[INVESTMENT BANKING] Fase 1: risposta vuota.")
+                return "❌ ERRORE [Investment Banking Agent]: risposta vuota dal modello (Fase 1)."
+
+            sections_text = response1.content
+            logger.info("[INVESTMENT BANKING] Fase 1 completata — avvio Fase 2 (SINTESI OPERATIVA)...")
+
+            # FASE 2: SINTESI OPERATIVA evidence-based dalle sezioni prodotte in Fase 1
+            response2 = self.agent.run(_phase2_prompt)
+            if not response2.content:
+                logger.warning("[INVESTMENT BANKING] Fase 2 (SINTESI) vuota — restituzione solo Fase 1.")
+                return sections_text
+
+            return sections_text + "\n\n" + response2.content
         except Exception as e:
             logger.error(f"[INVESTMENT BANKING] Errore durante l'analisi: {e}")
             raise

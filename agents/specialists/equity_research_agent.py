@@ -88,13 +88,17 @@ class EquityResearchAgent:
             ),
             instructions=[
                 "STRUTTURA RISPOSTA OBBLIGATORIA — rispetta quest'ordine esatto: "
-                "1. ## SINTESI OPERATIVA (PRIMA di tutto) "
-                "2. ## Catalyst Calendar (prossimi 30 giorni) "
-                "3. ## Earnings Analysis (se recente o imminente) "
-                "4. ## Revisioni Stime Analisti e Consensus "
-                "5. ## Investment Thesis — Stato e Timing",
+                "1. ## Catalyst Calendar (prossimi 30 giorni) "
+                "2. ## Earnings Analysis (se recente o imminente) "
+                "3. ## Revisioni Stime Analisti e Consensus "
+                "4. ## Investment Thesis — Stato e Timing "
+                "5. ## SINTESI OPERATIVA (ULTIMA — dopo tutte le sezioni precedenti)",
 
-                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi per primo, nessuno omesso): "
+                "FORMATO SEZIONI — ogni sezione di analisi deve iniziare con questa riga strutturata: "
+                "> **Segnale**: [Bullish/Bearish/Neutrale] | **Metrica chiave**: [valore o N/D] | **Confidence**: [Alta/Media/Bassa] "
+                "Poi procedi con l'analisi dettagliata della sezione.",
+
+                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi per ULTIMO, dopo aver completato tutte le sezioni): "
                 "- **Bias Equity Research**: Bullish / Bearish / Neutrale "
                 "- **Prossimo Catalyst**: [evento] — [data stimata] — [impatto: Alto/Medio/Basso] "
                 "- **Earnings Stance**: Beat / Miss / In Line / Prossimi in N giorni / N/D "
@@ -107,7 +111,7 @@ class EquityResearchAgent:
                 "- **Segnale Chiave**: [il catalyst più rilevante per l'operatività] "
                 "- **Qualità Segnale**: Alta / Media / Bassa "
                 "- **Motivo Finale**: [2 frasi max, concrete] "
-                "NON omettere nessun campo. NON scrivere altro prima di questa sezione.",
+                "NON omettere nessun campo. Questa è la sintesi evidence-based di tutte le sezioni precedenti.",
 
                 "REGOLA EARNINGS: se earnings recenti (ultimi 30 giorni), calcola surprise %. "
                 "Se imminenti (prossimi 30 giorni), segnala come catalyst ad alto impatto "
@@ -122,17 +126,15 @@ class EquityResearchAgent:
                 "Per MATERIE PRIME e INDICI: analizza FOMC, CPI, GDP, PMI come catalyst. "
                 "Earnings N/A. Sector rotation e intermarket come context.",
 
-                "SKILL OBBLIGATORIE — consulta queste skill per nome nei rispettivi step: "
-                "(1) 'catalyst_tracker' → Step 2 catalyst calendar; "
-                "(2) 'earnings_analysis' → Step 3 earnings Beat/Miss; "
-                "(3) 'estimate_revision' → Step 4 revisioni stime analisti; "
-                "(4) 'investment_thesis' → Step 5 stato tesi e timing; "
-                "(5) 'idea_screener' → Step 6 priorità screening; "
-                "(6) 'sector_deep_dive' → analisi settoriale e rotation; "
-                "(7) 'competitive_landscape' → posizione vs peers; "
-                "(8) 'morning_note' → formato briefing finale; "
-                "(9) 'initiating_coverage' → se primo avvio copertura asset. "
-                "Non saltare nessuna di queste invocazioni.",
+                "SKILL OBBLIGATORIE — esegui ciascuna skill nell'ordine indicato, "
+                "producendo la sezione corrispondente con riga strutturata iniziale: "
+                "(1) 'catalyst_tracker' → ## Catalyst Calendar (prossimi 30 giorni); "
+                "(2) 'earnings_analysis' → ## Earnings Analysis (se recente o imminente); "
+                "(3) 'estimate_revision' + 'sector_deep_dive' + 'competitive_landscape' → ## Revisioni Stime Analisti e Consensus; "
+                "(4) 'investment_thesis' + 'idea_screener' → ## Investment Thesis — Stato e Timing; "
+                "(5) 'morning_note' → usa per formattazione sintesi briefing; "
+                "(6) 'initiating_coverage' → applica solo se primo avvio copertura asset. "
+                "Dopo aver completato TUTTE le sezioni: scrivi ## SINTESI OPERATIVA come ultima sezione.",
 
                 "Rispondi sempre in italiano in modo professionale e strutturato.",
             ],
@@ -187,6 +189,16 @@ class EquityResearchAgent:
             except Exception as e:
                 logger.warning(f"[EQUITY RESEARCH] OBB peers {ticker}: {e}")
 
+        # F4 — AV NEWS_SENTIMENT: sentiment score articoli recenti per ticker
+        av_news_section = ""
+        if ticker:
+            clean_ticker = ticker.split(".")[0].split("=")[0]
+            try:
+                news_data = OpenBBFetcher.get_news_sentiment(clean_ticker)
+                av_news_section = OpenBBFetcher.format_news_sentiment(news_data, clean_ticker)
+            except Exception as e:
+                logger.warning(f"[EQUITY RESEARCH] AV news_sentiment {ticker}: {e}")
+
         focus_section = f"\nFOCUS SKILLS:\n{skills_guidance}\n" if skills_guidance else ""
 
         prompt = f"""
@@ -201,6 +213,7 @@ SENTIMENT MACRO (da MacroExpert):
 {obb_earnings_section}
 {obb_estimates_section}
 {obb_peers_section}
+{av_news_section}
 {focus_section}
 COMPITO — Equity Research Analysis:
 1. Identifica i catalyst imminenti (prossimi 30 giorni): earnings, FOMC, CPI, GDP, eventi corporate
@@ -210,21 +223,53 @@ COMPITO — Equity Research Analysis:
 5. Determina finestra di timing ottimale (pre-catalyst / post-catalyst / fuori finestra)
 6. Screening idea: questo asset merita alta, media o bassa priorità di follow-up?
 
-ORDINE RISPOSTA OBBLIGATORIO:
-1. ## SINTESI OPERATIVA — tutti i campi, PRIMA di qualsiasi altra sezione
-2. ## Catalyst Calendar (prossimi 30 giorni)
-3. ## Earnings Analysis (se recente o imminente)
-4. ## Revisioni Stime Analisti e Consensus
-5. ## Investment Thesis — Stato e Timing
+ORDINE RISPOSTA OBBLIGATORIO — FASE 1 (esecuzione skill e sezioni di analisi):
+1. ## Catalyst Calendar (prossimi 30 giorni) — esegui skill 'catalyst_tracker'
+2. ## Earnings Analysis (se recente o imminente) — esegui skill 'earnings_analysis'
+3. ## Revisioni Stime Analisti e Consensus — esegui skill 'estimate_revision' + 'sector_deep_dive' + 'competitive_landscape'
+4. ## Investment Thesis — Stato e Timing — esegui skill 'investment_thesis' + 'idea_screener'
 
-Non scrivere nulla prima della ## SINTESI OPERATIVA.
+Ogni sezione inizia con: > **Segnale**: X | **Metrica chiave**: Y | **Confidence**: Z
+STOP dopo la sezione 4. NON scrivere ## SINTESI OPERATIVA — verrà prodotta in Fase 2 separata.
 """
+        _phase2_prompt = (
+            "Hai appena completato le 4 sezioni di analisi equity research "
+            "(Catalyst Calendar, Earnings, Revisioni Analisti, Investment Thesis).\n"
+            "Ora scrivi ESCLUSIVAMENTE la sezione finale, basandoti sui risultati delle sezioni precedenti:\n\n"
+            "## SINTESI OPERATIVA\n\n"
+            "Campi obbligatori (nessuno può essere omesso):\n"
+            "- **Bias Equity Research**: Bullish / Bearish / Neutrale\n"
+            "- **Prossimo Catalyst**: [evento] — [data stimata] — [impatto: Alto/Medio/Basso]\n"
+            "- **Earnings Stance**: Beat / Miss / In Line / Prossimi in N giorni / N/D\n"
+            "- **Surprise %**: [calcola se dati disponibili, altrimenti N/D]\n"
+            "- **Analyst Revision Trend**: Upgrade / Downgrade / Neutro — [dettaglio]\n"
+            "- **Estimate Momentum**: Positivo (stime alzate) / Negativo (abbassate) / Stabile\n"
+            "- **Thesis Status**: Intatta / In Deterioramento / Rotta / N/D\n"
+            "- **Timing Operativo**: Pre-catalyst / Post-catalyst / Fuori finestra / Neutro\n"
+            "- **Idea Screener Score**: Alta Priorità / Media Priorità / Bassa Priorità\n"
+            "- **Segnale Chiave**: [il catalyst più rilevante per l'operatività]\n"
+            "- **Qualità Segnale**: Alta / Media / Bassa\n"
+            "- **Motivo Finale**: [2 frasi max, concrete]\n\n"
+            "Inizia DIRETTAMENTE con '## SINTESI OPERATIVA'. "
+            "NON ripetere le sezioni precedenti. NON aggiungere altro testo."
+        )
         try:
-            response = self.agent.run(prompt)
-            if not response.content:
-                logger.error("[EQUITY RESEARCH] Risposta vuota.")
-                return "❌ ERRORE [Equity Research Agent]: risposta vuota dal modello."
-            return response.content
+            # FASE 1: esecuzione skill + sezioni di analisi
+            response1 = self.agent.run(prompt)
+            if not response1.content:
+                logger.error("[EQUITY RESEARCH] Fase 1: risposta vuota.")
+                return "❌ ERRORE [Equity Research Agent]: risposta vuota dal modello (Fase 1)."
+
+            sections_text = response1.content
+            logger.info("[EQUITY RESEARCH] Fase 1 completata — avvio Fase 2 (SINTESI OPERATIVA)...")
+
+            # FASE 2: SINTESI OPERATIVA evidence-based dalle sezioni prodotte in Fase 1
+            response2 = self.agent.run(_phase2_prompt)
+            if not response2.content:
+                logger.warning("[EQUITY RESEARCH] Fase 2 (SINTESI) vuota — restituzione solo Fase 1.")
+                return sections_text
+
+            return sections_text + "\n\n" + response2.content
         except Exception as e:
             logger.error(f"[EQUITY RESEARCH] Errore durante l'analisi: {e}")
             raise

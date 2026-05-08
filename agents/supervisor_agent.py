@@ -106,6 +106,54 @@ def _log_specialist_output(nome: str, testo: str) -> None:
         )
 
 
+def _extract_macro_context(macro_sentiment: str) -> str:
+    """
+    Produce macro_context neutro rimuovendo Bias Direzionale e Conviction.
+
+    Architettura V9 — separazione dei layer:
+      macro_context  (regime, correlazioni, news — neutro, senza direzione)
+        → SkillSelector, ContextExpander, ContextBuilder, tutti i specialisti tecnici,
+          tutti i plugin agents (V8).
+      macro_sentiment (completo, con bias + conviction)
+        → SOLO sintetizza_verdetto(): il bias direzionale macro viene usato
+          DOPO l'analisi tecnica indipendente, non prima.
+
+    In questo modo i 4 specialisti tecnici e i 5 plugin agents derivano la
+    direzione dai dati di prezzo/volume/fondamentali senza pre-anchoring macro.
+    Il verdict agent poi integra le due sorgenti indipendenti.
+    """
+    if not isinstance(macro_sentiment, str):
+        return macro_sentiment or ""
+    result = re.sub(
+        r'\bBias Direzionale\s*:\s*[^\|\n]+[\|\n]?',
+        '',
+        macro_sentiment,
+        flags=re.IGNORECASE,
+    )
+    result = re.sub(
+        r'\bConviction\s*:\s*[^\|\n]+[\|\n]?',
+        '',
+        result,
+        flags=re.IGNORECASE,
+    )
+    return result
+
+
+def _extract_sintesi_section(testo: str) -> str:
+    """
+    Estrae il contenuto del blocco ## SINTESI OPERATIVA dall'output di uno specialista.
+    Usato da WealthManagement per leggere Entry/SL/TP dagli altri agenti.
+    Ritorna stringa vuota se non trovato.
+    """
+    if not isinstance(testo, str) or not testo:
+        return ""
+    m = re.search(
+        r'#{2,4}[^\n#]*SINTESI\s+OPERATIVA[^\n]*\n(.*?)(?=\n#{1,4}[^\n]|\Z)',
+        testo, re.DOTALL | re.IGNORECASE
+    )
+    return m.group(1).strip() if m else ""
+
+
 class SupervisorAgent:
     """
     Controller Multi-Agente V5 (Ibrido: Gemini + Qwen).
@@ -192,6 +240,7 @@ class SupervisorAgent:
                 end_date=end_date,
                 symbol=nome_asset,
                 last_price=last_price,
+                macro_data=macro_data,
             )
             logger.success("Sentiment Macro ottenuto.")
             logger.debug(
@@ -202,10 +251,15 @@ class SupervisorAgent:
             logger.info("[SUPERVISORE] Analisi Macro disattivata. Salto lo Step 1.")
             macro_sentiment = "ANALISI MACRO DISATTIVATA — bias direzionale non disponibile."
 
+        # V9: macro_context = regime + correlazioni + news (Bias Direzionale e Conviction rimossi).
+        # Passa a specialisti, SkillSelector, ContextExpander, plugin agents.
+        # macro_sentiment (completo, con bias) → SOLO sintetizza_verdetto().
+        macro_context = _extract_macro_context(macro_sentiment)
+
         # ── Step 1.5: Selezione Strumenti e Skills Guidance ──────────
         logger.info(f"[SUPERVISORE] Selezione strumenti tecnici per {nome_asset}...")
         skill_selector = SkillSelector()
-        chosen_tools = skill_selector.select_tools(nome_asset, macro_sentiment, data_dict)
+        chosen_tools = skill_selector.select_tools(nome_asset, macro_context, data_dict)
         if not chosen_tools.get("success", True):
             raise RuntimeError(
                 f"[SUPERVISORE] Selezione strumenti AI fallita: "
@@ -219,7 +273,7 @@ class SupervisorAgent:
         query_knowledge = (
             f"Quali sono le migliori strategie di trading e i pattern più affidabili "
             f"descritti nei libri per l'asset {nome_asset} "
-            f"in un mercato con sentiment {macro_sentiment}?"
+            f"in un mercato con sentiment {macro_context}?"
         )
         knowledge_context = self.knowledge_expert.search_knowledge(query_knowledge)
 
@@ -231,7 +285,7 @@ class SupervisorAgent:
             data_dict        = data_dict,
             indicators_dict  = indicators_dict,
             knowledge_context= knowledge_context,
-            macro_sentiment  = macro_sentiment,
+            macro_sentiment  = macro_context,
             start_date       = start_date,
             end_date         = end_date,
             volume_profile   = volume_profile,
@@ -280,7 +334,7 @@ class SupervisorAgent:
                     results_tech[nome] = _call_with_retry(
                         agente.analizza,
                         agent_ctx,
-                        macro_sentiment,
+                        macro_context,
                         skills_guidance=guidance,
                         other_analyses=altri_risultati,
                     )
@@ -288,7 +342,7 @@ class SupervisorAgent:
                     results_tech[nome] = _call_with_retry(
                         agente.analizza,
                         agent_ctx,
-                        macro_sentiment,
+                        macro_context,
                         skills_guidance=guidance,
                     )
                 logger.success(f"Risposta {nome} ricevuta.")
@@ -311,7 +365,7 @@ class SupervisorAgent:
                 results_tech["Core Financial Analyst"] = _call_with_retry(
                     self.core_financial_agent.analizza,
                     ctx_volume,
-                    macro_sentiment,
+                    macro_context,
                     macro_data=macro_data,
                     ticker=nome_asset,
                 )
@@ -330,7 +384,7 @@ class SupervisorAgent:
                 results_tech["Equity Research Analyst"] = _call_with_retry(
                     self.equity_research_agent.analizza,
                     ctx_volume,
-                    macro_sentiment,
+                    macro_context,
                     macro_data=macro_data,
                     ticker=nome_asset,
                 )
@@ -349,7 +403,7 @@ class SupervisorAgent:
                 results_tech["Investment Banking Analyst"] = _call_with_retry(
                     self.investment_banking_agent.analizza,
                     ctx_volume,
-                    macro_sentiment,
+                    macro_context,
                     macro_data=macro_data,
                     ticker=nome_asset,
                 )
@@ -368,7 +422,7 @@ class SupervisorAgent:
                 results_tech["Private Equity Analyst"] = _call_with_retry(
                     self.private_equity_agent.analizza,
                     ctx_volume,
-                    macro_sentiment,
+                    macro_context,
                     macro_data=macro_data,
                     ticker=nome_asset,
                     data_dict=data_dict,
@@ -382,13 +436,52 @@ class SupervisorAgent:
             results_tech["Private Equity Analyst"] = "Analisi Disattivata"
 
         # Wealth Management (R:R, position sizing, scenario planning)
+        # F3 — Arricchisce macro_sentiment con SINTESI OPERATIVA dei tecnici + CoreFinancial
+        # così WealthManagement ha Entry/SL/TP reali per calcolare R:R
+        _wm_source_agents = [
+            "Pattern Analyst",
+            "Trend Analyst",
+            "SR Analyst",
+            "Volume Analyst",
+            "Core Financial Analyst",
+        ]
+        _sintesi_parts = []
+        for _nome_wm in _wm_source_agents:
+            _testo_wm = results_tech.get(_nome_wm, "")
+            if (
+                isinstance(_testo_wm, str)
+                and _testo_wm
+                and _testo_wm not in ("Analisi Disattivata", "N/D")
+                and not _testo_wm.startswith("❌")
+            ):
+                _sintesi = _extract_sintesi_section(_testo_wm)
+                if _sintesi:
+                    _sintesi_parts.append(f"[{_nome_wm}]\n{_sintesi}")
+
+        if _sintesi_parts:
+            _macro_for_wm = (
+                f"{macro_context}\n\n"
+                f"SINTESI OPERATIVA SPECIALISTI (usa Entry/SL/TP da qui per calcolo R:R):\n"
+                + "\n\n".join(_sintesi_parts)
+            )
+            logger.info(
+                f"[SUPERVISORE] WealthManagement arricchito con sintesi di "
+                f"{len(_sintesi_parts)} specialisti."
+            )
+        else:
+            _macro_for_wm = macro_context
+            logger.warning(
+                "[SUPERVISORE] WealthManagement: nessuna SINTESI OPERATIVA tecnica trovata. "
+                "R:R calcolato su macro_sentiment base."
+            )
+
         if Calibrazione.AGENT_WEALTH_MANAGEMENT_ENABLED:
             logger.info("[SUPERVISORE] Interrogazione Wealth Management Analyst...")
             try:
                 results_tech["Wealth Management Analyst"] = _call_with_retry(
                     self.wealth_management_agent.analizza,
                     ctx_volume,
-                    macro_sentiment,
+                    _macro_for_wm,
                     macro_data=macro_data,
                     ticker=nome_asset,
                     data_dict=data_dict,

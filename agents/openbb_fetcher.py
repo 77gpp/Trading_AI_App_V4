@@ -118,6 +118,14 @@ FRED_SERIES = {
     "PCEPI":    "PCE Price Index (inflazione Fed preferita)",
 }
 
+# Fallback IDs per serie che occasionalmente falliscono su FRED/OpenBB.
+# Chiave = ID primario; valore = lista di ID alternativi da provare in ordine.
+FRED_FALLBACKS = {
+    "CPIAUCNS": ["CPIAUCSL", "CPILFESL"],  # SA version (same release); core CPI as last resort
+    "DGS10":    ["GS10", "DFII10"],        # Weekly 10Y nominal; 10Y real yield as proxy
+    "PCEPI":    ["PCEPILFE"],              # Core PCE (esclude food/energy), stesso provider
+}
+
 
 # ---------------------------------------------------------------------------
 # ALPHA VANTAGE HELPERS — Fallback earnings calendar + EPS history
@@ -191,6 +199,65 @@ def _av_get_earnings_history(ticker: str, av_key: str, limit: int = 4) -> list:
         return result
     except Exception as e:
         logger.warning(f"[OBB FETCHER] AV earnings_history {ticker}: {e}")
+    return []
+
+
+def _av_get_news_sentiment(ticker: str, av_key: str, limit: int = 10) -> list:
+    """
+    Alpha Vantage NEWS_SENTIMENT API — sentiment score per ticker su news recenti.
+    Ritorna lista di dict con title, source, time_published, sentiment_score,
+    sentiment_label, relevance_score. Oppure [] se fallisce.
+    Free tier: 1 call per invocazione (conta quota 25/day).
+    """
+    try:
+        url = (
+            f"{_AV_BASE_URL}?function=NEWS_SENTIMENT"
+            f"&tickers={ticker}&limit={limit}&apikey={av_key}"
+        )
+        resp = requests.get(url, timeout=10)
+        resp.raise_for_status()
+        data = resp.json()
+
+        # AV restituisce errore come dict con chiave "Information" o "Note"
+        if "Information" in data or "Note" in data:
+            msg = data.get("Information") or data.get("Note", "")
+            logger.warning(f"[OBB FETCHER] AV news_sentiment {ticker}: quota o limite: {msg}")
+            return []
+
+        feed = data.get("feed", [])
+        result = []
+        for item in feed[:limit]:
+            # Estrai sentiment specifico per questo ticker
+            ticker_sentiments = item.get("ticker_sentiment", [])
+            t_score = None
+            t_label = None
+            t_relevance = None
+            for ts in ticker_sentiments:
+                if ts.get("ticker", "").upper() == ticker.upper():
+                    try:
+                        t_score = float(ts.get("ticker_sentiment_score", 0))
+                        t_label = ts.get("ticker_sentiment_label", "Neutral")
+                        t_relevance = float(ts.get("relevance_score", 0))
+                    except (ValueError, TypeError):
+                        pass
+                    break
+
+            result.append({
+                "title":             item.get("title", ""),
+                "source":            item.get("source", "N/D"),
+                "time_published":    item.get("time_published", ""),
+                "overall_score":     item.get("overall_sentiment_score"),
+                "overall_label":     item.get("overall_sentiment_label", "Neutral"),
+                "ticker_score":      t_score,
+                "ticker_label":      t_label,
+                "ticker_relevance":  t_relevance,
+            })
+
+        logger.info(f"[OBB FETCHER] AV news_sentiment {ticker}: {len(result)} articoli")
+        return result
+
+    except Exception as e:
+        logger.warning(f"[OBB FETCHER] AV news_sentiment {ticker}: {e}")
     return []
 
 
@@ -463,29 +530,42 @@ class OpenBBFetcher:
 
         result = {}
         for sid in series_ids:
-            try:
-                raw = _obb.economy.fred_series(
-                    symbol=sid,
-                    provider="fred",
-                    start_date=start_date
-                )
-                df = raw.to_df()
-                if df.empty:
-                    continue
-                df = df.sort_index()
-                latest_val = float(df.iloc[-1].values[0])
-                prev_val   = float(df.iloc[-2].values[0]) if len(df) > 1 else latest_val
-                latest_date = str(df.index[-1].date()) if hasattr(df.index[-1], "date") else str(df.index[-1])
-                result[sid] = {
-                    "description": FRED_SERIES.get(sid, sid),
-                    "latest":  round(latest_val, 4),
-                    "prev":    round(prev_val, 4),
-                    "change":  round(latest_val - prev_val, 4),
-                    "date":    latest_date,
-                }
-                logger.debug(f"[OBB FETCHER] FRED {sid}: {latest_val} @ {latest_date}")
-            except Exception as e:
-                logger.warning(f"[OBB FETCHER] FRED {sid}: {e}")
+            # Prova il sid primario, poi i fallback se definiti
+            candidates = [sid] + FRED_FALLBACKS.get(sid, [])
+            fetched = False
+            for candidate in candidates:
+                try:
+                    raw = _obb.economy.fred_series(
+                        symbol=candidate,
+                        provider="fred",
+                        start_date=start_date
+                    )
+                    df = raw.to_df()
+                    if df.empty:
+                        continue
+                    df = df.sort_index()
+                    latest_val = float(df.iloc[-1].values[0])
+                    prev_val   = float(df.iloc[-2].values[0]) if len(df) > 1 else latest_val
+                    latest_date = str(df.index[-1].date()) if hasattr(df.index[-1], "date") else str(df.index[-1])
+                    if candidate != sid:
+                        logger.info(f"[OBB FETCHER] FRED {sid}: fallback → {candidate}")
+                    result[sid] = {
+                        "description": FRED_SERIES.get(sid, sid),
+                        "latest":  round(latest_val, 4),
+                        "prev":    round(prev_val, 4),
+                        "change":  round(latest_val - prev_val, 4),
+                        "date":    latest_date,
+                    }
+                    logger.debug(f"[OBB FETCHER] FRED {sid} ({candidate}): {latest_val} @ {latest_date}")
+                    fetched = True
+                    break
+                except Exception as e:
+                    if candidate == sid:
+                        logger.warning(f"[OBB FETCHER] FRED {sid}: {e}")
+                    else:
+                        logger.debug(f"[OBB FETCHER] FRED {sid} fallback {candidate}: {e}")
+            if not fetched:
+                logger.warning(f"[OBB FETCHER] FRED {sid}: tutti i candidati falliti {candidates}")
 
         return result
 
@@ -731,4 +811,84 @@ class OpenBBFetcher:
                 f"  {d['description']}: {d['latest']} "
                 f"{change_sign} ({d['change']:+.4f}) @ {d['date']}"
             )
+        return "\n".join(lines)
+
+    # -----------------------------------------------------------------------
+    # NEWS SENTIMENT (Alpha Vantage) — ticker-level news sentiment scores
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def get_news_sentiment(ticker: str, limit: int = 10) -> list:
+        """
+        Recupera news recenti con sentiment score per ticker via Alpha Vantage.
+
+        Args:
+            ticker: simbolo equity (es. AAPL, MSFT)
+            limit:  numero massimo articoli (default 10)
+
+        Returns:
+            lista di dict con title, source, time_published,
+            ticker_score (-1.0→+1.0), ticker_label, ticker_relevance
+            oppure [] se AV non configurata o fallisce.
+        """
+        av_key     = getattr(Calibrazione, "ALPHA_VANTAGE_API_KEY", None)
+        av_enabled = getattr(Calibrazione, "ALPHA_VANTAGE_ENABLED", False)
+
+        if not av_enabled or not av_key:
+            return []
+        if not _is_equity_ticker(ticker):
+            return []
+
+        clean = ticker.split(".")[0].split("=")[0].upper()
+        return _av_get_news_sentiment(clean, av_key, limit=limit)
+
+    @staticmethod
+    def format_news_sentiment(data: list, ticker: str) -> str:
+        """Formatta news sentiment come testo leggibile per il prompt LLM."""
+        if not data:
+            return ""
+
+        # Calcola sentiment medio su articoli con score ticker disponibile
+        scored = [d for d in data if d.get("ticker_score") is not None]
+        avg_score = (
+            sum(d["ticker_score"] for d in scored) / len(scored)
+            if scored else None
+        )
+
+        # Label aggregata
+        if avg_score is not None:
+            if avg_score >= 0.35:
+                agg_label = "Bullish"
+            elif avg_score >= 0.15:
+                agg_label = "Somewhat-Bullish"
+            elif avg_score <= -0.35:
+                agg_label = "Bearish"
+            elif avg_score <= -0.15:
+                agg_label = "Somewhat-Bearish"
+            else:
+                agg_label = "Neutral"
+            agg_str = f"{agg_label} (score medio: {avg_score:+.2f})"
+        else:
+            agg_str = "N/D (nessun score ticker disponibile)"
+
+        lines = [
+            f"\nNEWS SENTIMENT — {ticker.upper()} (via Alpha Vantage, ultimi {len(data)} articoli):",
+            f"  Sentiment Aggregato: {agg_str}",
+            "  Articoli recenti:",
+        ]
+
+        for item in data[:5]:  # mostra max 5 nel prompt per non inflazionare context
+            score  = item.get("ticker_score")
+            label  = item.get("ticker_label", item.get("overall_label", "N/D"))
+            rel    = item.get("ticker_relevance")
+            source = item.get("source", "N/D")
+            title  = item.get("title", "")[:120]  # tronca titoli lunghi
+            ts     = item.get("time_published", "")[:8]  # YYYYMMDD
+
+            score_str = f"{score:+.2f}" if score is not None else "N/D"
+            rel_str   = f"{rel:.0%}" if rel is not None else ""
+            lines.append(
+                f"    [{ts}] [{label} {score_str}] {rel_str} {source}: {title}"
+            )
+
         return "\n".join(lines)

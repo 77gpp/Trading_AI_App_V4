@@ -98,6 +98,9 @@ class DataEnricher:
                 "https://api.alternative.me/fng/?limit=2&format=json",
                 timeout=5
             )
+            resp.raise_for_status()
+            if not resp.text or not resp.text.strip():
+                raise ValueError("Empty response body")
             data = resp.json()["data"]
             current = data[0]
             prev = data[1] if len(data) > 1 else current

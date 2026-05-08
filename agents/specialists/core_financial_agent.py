@@ -180,13 +180,17 @@ class CoreFinancialAgent:
             ),
             instructions=[
                 "STRUTTURA RISPOSTA OBBLIGATORIA — rispetta quest'ordine esatto: "
-                "1. ## SINTESI OPERATIVA (PRIMA di tutto) "
-                "2. ## Analisi Valutazione Multipli (Comps) "
-                "3. ## Analisi Redditività e FCF Quality (3-Statement) "
-                "4. ## DCF, Sensitivity e Returns Analysis "
-                "5. ## LBO Check e Analisi Rischio Finanziario",
+                "1. ## Analisi Valutazione Multipli (Comps) "
+                "2. ## Analisi Redditività e FCF Quality (3-Statement) "
+                "3. ## DCF, Sensitivity e Returns Analysis "
+                "4. ## LBO Check e Analisi Rischio Finanziario "
+                "5. ## SINTESI OPERATIVA (ULTIMA — dopo tutte le sezioni precedenti)",
 
-                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi per primo, nessuno omesso): "
+                "FORMATO SEZIONI — ogni sezione di analisi deve iniziare con questa riga strutturata: "
+                "> **Segnale**: [Bullish/Bearish/Neutrale] | **Metrica chiave**: [valore numerico o N/D] | **Confidence**: [Alta/Media/Bassa] "
+                "Poi procedi con l'analisi dettagliata della sezione.",
+
+                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi per ULTIMO, dopo aver completato tutte le sezioni): "
                 "- **Bias Fondamentale**: Bullish / Bearish / Neutrale "
                 "- **Valutazione**: Sottovalutato / Correttamente Valutato / Sopravvalutato "
                 "- **P/E vs Settore**: [valore] — [sconto/premio %] "
@@ -195,13 +199,13 @@ class CoreFinancialAgent:
                 "- **DCF Floor**: [prezzo scenario bear, N/D se dati insufficienti] "
                 "- **DCF Base**: [prezzo scenario consensus, N/D se dati insufficienti] "
                 "- **LBO Check**: Buyout-friendly / Struttura pesante / N/A (commodity/indice) "
-                "- **Livello Entry**: [target analisti o DCF base, con fonte] "
-                "- **Livello Target 1**: [target medio analisti] "
-                "- **Livello Target 2**: [target alto analisti o DCF bull] "
+                "- **Entry Fondamentale**: [target analisti o DCF base, con fonte — NON è Entry operativo tecnico] "
+                "- **Target DCF Medio**: [target medio analisti o DCF base] "
+                "- **Target DCF Bull**: [target alto analisti o DCF bull] "
                 "- **Upside vs Target**: [% calcolato: (target-prezzo)/prezzo×100] "
                 "- **Qualità Segnale**: Alta / Media / Bassa "
                 "- **Motivo Finale**: [2 frasi max, concrete, quantitative] "
-                "NON omettere nessun campo. NON scrivere altro prima di questa sezione.",
+                "NON omettere nessun campo. Questa è la sintesi evidence-based di tutte le sezioni precedenti.",
 
                 "REGOLA FCF: calcola sempre FCF Yield = FCF / Market Cap. "
                 ">8% = fortemente sottovalutato. 5-8% = sconto moderato. <2% = caro. "
@@ -221,15 +225,15 @@ class CoreFinancialAgent:
                 "Per .MI (azioni italiane): dati yfinance parziali, dichiara limitazione. "
                 "Usa analisi qualitativa settoriale se dati insufficienti.",
 
-                "SKILL OBBLIGATORIE — consulta queste skill per nome nei rispettivi step: "
-                "(1) 'comps' → Step 2 multipli vs settore; "
-                "(2) '3_statement_model' → Step 3 qualità utili e FCF; "
-                "(3) 'dcf' → Step 4 valutazione intrinseca; "
-                "(4) 'returns_analysis' → Step 4 IRR/MOIC scenari; "
-                "(5) 'lbo_model' → Step 5 LBO feasibility; "
-                "(6) 'excel_qc' → verifica coerenza calcoli; "
-                "(7) 'presentation_template' → formattazione output. "
-                "Non saltare nessuna di queste invocazioni.",
+                "SKILL OBBLIGATORIE — esegui ciascuna skill nell'ordine indicato, "
+                "producendo la sezione corrispondente con riga strutturata iniziale: "
+                "(1) 'comps' → ## Analisi Valutazione Multipli (Comps); "
+                "(2) '3_statement_model' → ## Analisi Redditività e FCF Quality (3-Statement); "
+                "(3) 'dcf' + 'returns_analysis' → ## DCF, Sensitivity e Returns Analysis; "
+                "(4) 'lbo_model' → ## LBO Check e Analisi Rischio Finanziario; "
+                "(5) 'excel_qc' → verifica coerenza numerica interna (non produce sezione separata); "
+                "(6) 'presentation_template' → usa solo per formattazione. "
+                "Dopo aver completato TUTTE le sezioni: scrivi ## SINTESI OPERATIVA come ultima sezione.",
 
                 "Rispondi sempre in italiano in modo professionale e strutturato.",
             ],
@@ -253,10 +257,16 @@ class CoreFinancialAgent:
             data_summary:    OHLCV multi-timeframe
             macro_sentiment: Sentiment da AgnoMacroExpert
             skills_guidance: Focus skills (opzionale)
-            macro_data:      Non usato (compatibilità interfaccia)
+            macro_data:      Dict con VIX, DXY, FRED (GDP/CPI/FEDFUNDS) da DataEnricher
             ticker:          Ticker per fetch fondamentali da yfinance/OpenBB
         """
         logger.info(f"[CORE FINANCIAL] Avvio analisi per {ticker}...")
+
+        # F1 — Macro context (FRED tassi, VIX, DXY) per WACC e discount rate
+        macro_section = ""
+        if macro_data:
+            from agents.data_enricher import DataEnricher
+            macro_section = DataEnricher.format_for_agent(macro_data)
 
         is_comm = _is_commodity(ticker) if ticker else False
         fundamentals = {}
@@ -274,6 +284,7 @@ class CoreFinancialAgent:
 
         obb_statements_section = ""
         obb_peers_section = ""
+        obb_estimates_section = ""  # F2 — FMP analyst estimates (consensus EPS, price targets)
         if Calibrazione.FMP_ENABLED and not is_comm and ticker:
             clean_ticker = ticker.split(".")[0].split("=")[0]
             try:
@@ -286,6 +297,11 @@ class CoreFinancialAgent:
                 obb_peers_section = OpenBBFetcher.format_peer_comparison(peers_data, clean_ticker)
             except Exception as e:
                 logger.warning(f"[CORE FINANCIAL] OBB peers {ticker}: {e}")
+            try:
+                estimates_data = OpenBBFetcher.get_analyst_estimates(clean_ticker)
+                obb_estimates_section = OpenBBFetcher.format_analyst_estimates(estimates_data, clean_ticker)
+            except Exception as e:
+                logger.warning(f"[CORE FINANCIAL] OBB estimates {ticker}: {e}")
 
         focus_section = f"\nFOCUS SKILLS:\n{skills_guidance}\n" if skills_guidance else ""
 
@@ -298,34 +314,70 @@ DATI TECNICI (OHLCV Multi-Timeframe):
 {fund_section}
 {obb_statements_section}
 {obb_peers_section}
+{obb_estimates_section}
 
 SENTIMENT MACRO (da MacroExpert):
 {macro_sentiment}
+{macro_section}
 {focus_section}
 COMPITO — Core Financial Analysis:
 1. Valuta se il prezzo attuale è giustificato dai multipli vs settore (P/E, EV/EBITDA, P/Sales, P/Book)
 2. Analizza la qualità degli utili: FCF vs Net Income, margini, trend crescita, accruals
 3. Calcola FCF Yield e commenta sottovalutazione/sopravvalutazione
-4. Stima un range di fair value (DCF floor/base/bull se dati sufficienti)
+4. Stima un range di fair value (DCF floor/base/bull se dati sufficienti);
+   usa FEDFUNDS e DGS10 da FRED come base per il risk-free rate nel WACC se disponibili
 5. Verifica LBO feasibility (EV/EBITDA, Debt/Equity, leverage capacity)
 6. Costruisci sensitivity table DCF al variare di WACC e crescita perpetua
-7. Calcola upside/downside vs target analisti
+7. Calcola upside/downside vs target analisti (usa consensus FMP se disponibile)
 
-ORDINE RISPOSTA OBBLIGATORIO:
-1. ## SINTESI OPERATIVA — tutti i campi, PRIMA di qualsiasi altra sezione
-2. ## Analisi Valutazione Multipli (Comps)
-3. ## Analisi Redditività e FCF Quality (3-Statement)
-4. ## DCF, Sensitivity e Returns Analysis
-5. ## LBO Check e Analisi Rischio Finanziario
+ORDINE RISPOSTA OBBLIGATORIO — FASE 1 (esecuzione skill e sezioni di analisi):
+1. ## Analisi Valutazione Multipli (Comps) — esegui skill 'comps'
+2. ## Analisi Redditività e FCF Quality (3-Statement) — esegui skill '3_statement_model'
+3. ## DCF, Sensitivity e Returns Analysis — esegui skill 'dcf' + 'returns_analysis'
+4. ## LBO Check e Analisi Rischio Finanziario — esegui skill 'lbo_model'
 
-Non scrivere nulla prima della ## SINTESI OPERATIVA.
+Ogni sezione inizia con: > **Segnale**: X | **Metrica chiave**: Y | **Confidence**: Z
+STOP dopo la sezione 4. NON scrivere ## SINTESI OPERATIVA — verrà prodotta in Fase 2 separata.
 """
+        _phase2_prompt = (
+            "Hai appena completato le 4 sezioni di analisi fondamentale (Comps, FCF, DCF, LBO).\n"
+            "Ora scrivi ESCLUSIVAMENTE la sezione finale, basandoti sui risultati delle sezioni precedenti:\n\n"
+            "## SINTESI OPERATIVA\n\n"
+            "Campi obbligatori (nessuno può essere omesso):\n"
+            "- **Bias Fondamentale**: Bullish / Bearish / Neutrale\n"
+            "- **Valutazione**: Sottovalutato / Correttamente Valutato / Sopravvalutato\n"
+            "- **P/E vs Settore**: [valore] — [sconto/premio %]\n"
+            "- **FCF Quality**: Alta (FCF>NetInc) / Media / Bassa (FCF<NetInc) / N/D\n"
+            "- **FCF Yield**: [%] — commento sottovalutato/corretto/caro\n"
+            "- **DCF Floor**: [prezzo scenario bear, N/D se dati insufficienti]\n"
+            "- **DCF Base**: [prezzo scenario consensus, N/D se dati insufficienti]\n"
+            "- **LBO Check**: Buyout-friendly / Struttura pesante / N/A\n"
+            "- **Entry Fondamentale**: [target analisti o DCF base — NON è Entry operativo tecnico]\n"
+            "- **Target DCF Medio**: [target medio analisti o DCF base]\n"
+            "- **Target DCF Bull**: [target alto analisti o DCF bull]\n"
+            "- **Upside vs Target**: [% calcolato: (target-prezzo)/prezzo×100]\n"
+            "- **Qualità Segnale**: Alta / Media / Bassa\n"
+            "- **Motivo Finale**: [2 frasi max, concrete, quantitative]\n\n"
+            "Inizia DIRETTAMENTE con '## SINTESI OPERATIVA'. "
+            "NON ripetere le sezioni precedenti. NON aggiungere altro testo."
+        )
         try:
-            response = self.agent.run(prompt)
-            if not response.content:
-                logger.error("[CORE FINANCIAL] Risposta vuota.")
-                return "❌ ERRORE [Core Financial Agent]: risposta vuota dal modello."
-            return response.content
+            # FASE 1: esecuzione skill + sezioni di analisi
+            response1 = self.agent.run(prompt)
+            if not response1.content:
+                logger.error("[CORE FINANCIAL] Fase 1: risposta vuota.")
+                return "❌ ERRORE [Core Financial Agent]: risposta vuota dal modello (Fase 1)."
+
+            sections_text = response1.content
+            logger.info("[CORE FINANCIAL] Fase 1 completata — avvio Fase 2 (SINTESI OPERATIVA)...")
+
+            # FASE 2: SINTESI OPERATIVA evidence-based dalle sezioni prodotte in Fase 1
+            response2 = self.agent.run(_phase2_prompt)
+            if not response2.content:
+                logger.warning("[CORE FINANCIAL] Fase 2 (SINTESI) vuota — restituzione solo Fase 1.")
+                return sections_text
+
+            return sections_text + "\n\n" + response2.content
         except Exception as e:
             logger.error(f"[CORE FINANCIAL] Errore durante l'analisi: {e}")
             raise

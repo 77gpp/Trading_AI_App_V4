@@ -561,6 +561,22 @@ function renderUnifiedPriceLines() {
   if (setup.stop_loss) levels.push({ price: setup.stop_loss, title: 'SL', color: COLOR_SL, style: 2 });
   if (setup.take_profit_1) levels.push({ price: setup.take_profit_1, title: 'TP1', color: COLOR_TP, style: 2 });
   if (setup.take_profit_2) levels.push({ price: setup.take_profit_2, title: 'TP2', color: '#00E5FF', style: 2 });
+
+  // Setup condizionali (NO TRADE): rialzista in giallo, ribassista in arancione
+  const isNoTrade = setup.direction === 'neutral' || (!setup.entry && !setup.stop_loss);
+  if (isNoTrade) {
+    const COLOR_COND_BULL = '#F59E0B'; // Giallo — setup condizionale rialzista
+    const COLOR_COND_BEAR = '#F97316'; // Arancione — setup condizionale ribassista
+    if (setup.conditional_bullish_entry) levels.push({ price: setup.conditional_bullish_entry, title: '▲ Entry C', color: COLOR_COND_BULL, style: 1 });
+    if (setup.conditional_bullish_sl)    levels.push({ price: setup.conditional_bullish_sl,    title: '▲ SL C',    color: COLOR_COND_BULL, style: 3 });
+    if (setup.conditional_bullish_tp1)   levels.push({ price: setup.conditional_bullish_tp1,   title: '▲ TP1 C',   color: COLOR_COND_BULL, style: 3 });
+    if (setup.conditional_bullish_tp2)   levels.push({ price: setup.conditional_bullish_tp2,   title: '▲ TP2 C',   color: COLOR_COND_BULL, style: 3 });
+    if (setup.conditional_bearish_entry) levels.push({ price: setup.conditional_bearish_entry, title: '▼ Entry C', color: COLOR_COND_BEAR, style: 1 });
+    if (setup.conditional_bearish_sl)    levels.push({ price: setup.conditional_bearish_sl,    title: '▼ SL C',    color: COLOR_COND_BEAR, style: 3 });
+    if (setup.conditional_bearish_tp1)   levels.push({ price: setup.conditional_bearish_tp1,   title: '▼ TP1 C',   color: COLOR_COND_BEAR, style: 3 });
+    if (setup.conditional_bearish_tp2)   levels.push({ price: setup.conditional_bearish_tp2,   title: '▼ TP2 C',   color: COLOR_COND_BEAR, style: 3 });
+  }
+
   if (chartState.realLastPrice) {
     levels.push({ price: chartState.realLastPrice, title: 'Reale', color: COLOR_REALE, style: 0 });
   }

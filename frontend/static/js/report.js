@@ -433,6 +433,26 @@ function buildTradeSetupBox(setup) {
     dirClass = isLong ? 'bullish' : 'bearish';
   }
 
+  // Setup condizionali per NO TRADE
+  const hasCond = isNeutral && (
+    setup.conditional_bullish_entry || setup.conditional_bearish_entry
+  );
+  const fmt = v => v ? v.toLocaleString('it-IT', {minimumFractionDigits:2,maximumFractionDigits:4}) : '—';
+  let condHTML = '';
+  if (hasCond) {
+    const bull = setup.conditional_bullish_entry
+      ? `<div style="margin-top:6px;padding:5px 8px;border-left:2px solid #F59E0B;font-size:10px;color:#F59E0B">
+           <b>▲ COND. RIALZISTA</b><br>
+           Entry ${fmt(setup.conditional_bullish_entry)} · SL ${fmt(setup.conditional_bullish_sl)} · TP ${fmt(setup.conditional_bullish_tp1)}
+         </div>` : '';
+    const bear = setup.conditional_bearish_entry
+      ? `<div style="margin-top:4px;padding:5px 8px;border-left:2px solid #F97316;font-size:10px;color:#F97316">
+           <b>▼ COND. RIBASSISTA</b><br>
+           Entry ${fmt(setup.conditional_bearish_entry)} · SL ${fmt(setup.conditional_bearish_sl)} · TP ${fmt(setup.conditional_bearish_tp1)}
+         </div>` : '';
+    condHTML = bull + bear;
+  }
+
   const box = document.createElement('div');
   box.className = 'trade-setup-box';
   box.innerHTML = `
@@ -440,6 +460,7 @@ function buildTradeSetupBox(setup) {
       <div class="setup-metric-label">📍 Direzione</div>
       <div class="setup-metric-value ${dirClass}" style="line-height:1.3">
         ${dirHTML}
+        ${condHTML}
       </div>
     </div>
     <div class="setup-metric">

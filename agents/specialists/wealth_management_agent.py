@@ -82,13 +82,17 @@ class WealthManagementAgent:
             ),
             instructions=[
                 "STRUTTURA RISPOSTA OBBLIGATORIA — rispetta quest'ordine esatto: "
-                "1. ## SINTESI OPERATIVA (PRIMA di tutto) "
-                "2. ## Analisi R:R e Validazione Livelli "
-                "3. ## Position Sizing e Capital Allocation "
-                "4. ## Scenario Planning (Bull/Base/Bear) "
-                "5. ## Portfolio Management Notes",
+                "1. ## Analisi R:R e Validazione Livelli "
+                "2. ## Position Sizing e Capital Allocation "
+                "3. ## Scenario Planning (Bull/Base/Bear) "
+                "4. ## Portfolio Management Notes "
+                "5. ## SINTESI OPERATIVA (ULTIMA — dopo tutte le sezioni precedenti)",
 
-                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi per primo, nessuno omessi): "
+                "FORMATO SEZIONI — ogni sezione di analisi deve iniziare con questa riga strutturata: "
+                "> **Segnale**: [Basso Rischio/Medio Rischio/Alto Rischio] | **Metrica chiave**: [valore o N/D] | **Confidence**: [Alta/Media/Bassa] "
+                "Poi procedi con l'analisi dettagliata della sezione.",
+
+                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi per ULTIMO, dopo aver completato tutte le sezioni): "
                 "- **Bias Rischio**: Basso / Medio / Alto / Proibitivo "
                 "- **R:R Setup**: [ratio calcolato se livelli disponibili, altrimenti N/D] "
                 "- **R:R Verdict**: Accettabile (≥1:2) / Subottimale (1:1.5-2) / Non accettabile (<1:1.5) "
@@ -101,7 +105,7 @@ class WealthManagementAgent:
                 "- **Tax-Loss Candidate**: Sì / No / N/D "
                 "- **Qualità Segnale**: Alta / Media / Bassa "
                 "- **Motivo Finale**: [2 frasi max, concrete] "
-                "NON omettere nessun campo. NON scrivere altro prima di questa sezione.",
+                "NON omettere nessun campo. Questa è la sintesi evidence-based di tutte le sezioni precedenti.",
 
                 "REGOLA ATR: se ATR disponibile nel data_summary, "
                 "verifica che ogni SL proposto dagli altri agenti sia ≥ ATR × 1.5. "
@@ -123,12 +127,12 @@ class WealthManagementAgent:
                 "Per MATERIE PRIME: R:R e sizing normali. "
                 "Tax-loss harvesting N/A per futures. Stagionalità come context.",
 
-                "SKILL OBBLIGATORIE — consulta queste skill per nome nei rispettivi step: "
-                "(1) 'financial_plan' → Step 1-3 R:R, sizing, capital allocation; "
-                "(2) 'portfolio_rebalancing' → Step 5 rebalancing alert; "
-                "(3) 'client_report' → Step 5 sintesi P&L formato professionale; "
-                "(4) 'tax_loss_harvesting' → Step 6 candidati ottimizzazione fiscale. "
-                "Non saltare nessuna di queste invocazioni.",
+                "SKILL OBBLIGATORIE — esegui ciascuna skill nell'ordine indicato, "
+                "producendo la sezione corrispondente con riga strutturata iniziale: "
+                "(1) 'financial_plan' → ## Analisi R:R e Validazione Livelli + ## Position Sizing e Capital Allocation; "
+                "(2) 'financial_plan' (scenari) → ## Scenario Planning (Bull/Base/Bear); "
+                "(3) 'portfolio_rebalancing' + 'client_report' + 'tax_loss_harvesting' → ## Portfolio Management Notes. "
+                "Dopo aver completato TUTTE le sezioni: scrivi ## SINTESI OPERATIVA come ultima sezione.",
 
                 "Rispondi sempre in italiano in modo professionale e strutturato.",
             ],
@@ -183,21 +187,53 @@ COMPITO — Wealth Management Analysis:
 5. Verifica se c'è un rebalancing alert (posizione overweight dopo recenti gain)
 6. Segnala se l'asset è candidato tax-loss harvesting (perdita non realizzata significativa)
 
-ORDINE RISPOSTA OBBLIGATORIO:
-1. ## SINTESI OPERATIVA — tutti i campi, PRIMA di qualsiasi altra sezione
-2. ## Analisi R:R e Validazione Livelli
-3. ## Position Sizing e Capital Allocation
-4. ## Scenario Planning (Bull/Base/Bear)
-5. ## Portfolio Management Notes
+ORDINE RISPOSTA OBBLIGATORIO — FASE 1 (esecuzione skill e sezioni di analisi):
+1. ## Analisi R:R e Validazione Livelli — esegui skill 'financial_plan'
+2. ## Position Sizing e Capital Allocation — esegui skill 'financial_plan'
+3. ## Scenario Planning (Bull/Base/Bear) — esegui skill 'financial_plan'
+4. ## Portfolio Management Notes — esegui skill 'portfolio_rebalancing' + 'client_report' + 'tax_loss_harvesting'
 
-Non scrivere nulla prima della ## SINTESI OPERATIVA.
+Ogni sezione inizia con: > **Segnale**: X | **Metrica chiave**: Y | **Confidence**: Z
+STOP dopo la sezione 4. NON scrivere ## SINTESI OPERATIVA — verrà prodotta in Fase 2 separata.
 """
+        _phase2_prompt = (
+            "Hai appena completato le 4 sezioni di analisi wealth management "
+            "(R:R Validation, Position Sizing, Scenario Planning, Portfolio Management).\n"
+            "Ora scrivi ESCLUSIVAMENTE la sezione finale, basandoti sui risultati delle sezioni precedenti:\n\n"
+            "## SINTESI OPERATIVA\n\n"
+            "Campi obbligatori (nessuno può essere omesso):\n"
+            "- **Bias Rischio**: Basso / Medio / Alto / Proibitivo\n"
+            "- **R:R Setup**: [ratio calcolato se livelli disponibili, altrimenti N/D]\n"
+            "- **R:R Verdict**: Accettabile (≥1:2) / Subottimale (1:1.5-2) / Non accettabile (<1:1.5)\n"
+            "- **ATR Validation**: SL ≥ ATR×1.5: Sì / No / N/D — [ATR valore se disponibile]\n"
+            "- **Position Size Consigliata**: [% capitale: 0.5% / 1% / 1.5% / 2% / NO TRADE]\n"
+            "- **Scenario Bull**: [prezzo obiettivo] — [probabilità %]\n"
+            "- **Scenario Base**: [prezzo atteso] — [probabilità %]\n"
+            "- **Scenario Bear**: [livello di rischio] — [probabilità %]\n"
+            "- **Rebalancing Alert**: Sì [dettaglio] / No\n"
+            "- **Tax-Loss Candidate**: Sì / No / N/D\n"
+            "- **Qualità Segnale**: Alta / Media / Bassa\n"
+            "- **Motivo Finale**: [2 frasi max, concrete]\n\n"
+            "Inizia DIRETTAMENTE con '## SINTESI OPERATIVA'. "
+            "NON ripetere le sezioni precedenti. NON aggiungere altro testo."
+        )
         try:
-            response = self.agent.run(prompt)
-            if not response.content:
-                logger.error("[WEALTH MANAGEMENT] Risposta vuota.")
-                return "❌ ERRORE [Wealth Management Agent]: risposta vuota dal modello."
-            return response.content
+            # FASE 1: esecuzione skill + sezioni di analisi
+            response1 = self.agent.run(prompt)
+            if not response1.content:
+                logger.error("[WEALTH MANAGEMENT] Fase 1: risposta vuota.")
+                return "❌ ERRORE [Wealth Management Agent]: risposta vuota dal modello (Fase 1)."
+
+            sections_text = response1.content
+            logger.info("[WEALTH MANAGEMENT] Fase 1 completata — avvio Fase 2 (SINTESI OPERATIVA)...")
+
+            # FASE 2: SINTESI OPERATIVA evidence-based dalle sezioni prodotte in Fase 1
+            response2 = self.agent.run(_phase2_prompt)
+            if not response2.content:
+                logger.warning("[WEALTH MANAGEMENT] Fase 2 (SINTESI) vuota — restituzione solo Fase 1.")
+                return sections_text
+
+            return sections_text + "\n\n" + response2.content
         except Exception as e:
             logger.error(f"[WEALTH MANAGEMENT] Errore durante l'analisi: {e}")
             raise

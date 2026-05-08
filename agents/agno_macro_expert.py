@@ -15,6 +15,54 @@ from agents.alpaca_news_tool import get_alpaca_news
 class AgnoMacroExpert:
     """Strategist Macroeconomico V8 — Macro Analyst + IC Memo Synthesizer."""
 
+    # Campi obbligatori SINTESI OPERATIVA per ogni plugin agent V8
+    _PLUGIN_REQUIRED_FIELDS: dict[str, list[str]] = {
+        "Core Financial Analyst": [
+            "Bias Fondamentale",
+            "FCF Quality",
+            "Entry Fondamentale",
+            "Target DCF Medio",
+            "Qualità Segnale",
+            "Motivo Finale",
+        ],
+        "Equity Research Analyst": [
+            "Bias Equity Research",
+            "Prossimo Catalyst",
+            "Earnings Stance",
+            "Thesis Status",
+            "Timing Operativo",
+            "Qualità Segnale",
+            "Motivo Finale",
+        ],
+        "Investment Banking Analyst": [
+            "Bias IB",
+            "M&A Target Score",
+            "Deal Flow Settoriale",
+            "Qualità Segnale",
+            "Motivo Finale",
+        ],
+        "Private Equity Analyst": [
+            "Bias PE",
+            "DD Score",
+            "IC Memo Verdict",
+            "Business Quality",
+            "Qualità Segnale",
+            "Motivo Finale",
+        ],
+        "Wealth Management Analyst": [
+            "Bias Rischio",
+            "R:R Setup",
+            "R:R Verdict",
+            "ATR Validation",
+            "Position Size Consigliata",
+            "Scenario Bull",
+            "Scenario Base",
+            "Scenario Bear",
+            "Qualità Segnale",
+            "Motivo Finale",
+        ],
+    }
+
     def __init__(self):
         self.api_key = Calibrazione.GEMINI_API_KEY
         self.model_id = Calibrazione.MODEL_MACRO_EXPERT
@@ -270,10 +318,16 @@ class AgnoMacroExpert:
                 "Investment Banking Analyst (M&A catalyst, deal flow, buyout potential), "
                 "Private Equity Analyst (IC memo, DD checklist, KPI monitoring, business quality), "
                 "Wealth Management Analyst (R:R validato, position sizing, scenari bull/base/bear). "
-                "\n\nGerarchia decisionale: "
-                "veto volumetrico > allineamento macro-tecnico > confluence score > "
-                "conferma fondamentale (Core Financial) > catalyst timing (Equity Research) > "
-                "M&A optionality (Investment Banking). "
+                "\n\nGerarchia decisionale (in ordine decrescente di peso): "
+                "1. VETO VOLUMETRICO (Volume Agent esplicito) → NO TRADE automatico. "
+                "2. ALLINEAMENTO MACRO-TECNICO → filtro direzionale primario. "
+                "3. CONFLUENCE SCORE → conta fattori indipendenti reali da agenti diversi. "
+                "4. CONFERMA FONDAMENTALE (Core Financial) → prezzo vs DCF/comps valida o indebolisce. "
+                "5. BUSINESS QUALITY PE (DD Score + IC Memo Verdict) → moltiplicatore confidence: "
+                "   DD Superata + Invest = +1 confidence; DD Fallita o Pass = segnala debolezza. "
+                "6. CATALYST TIMING (Equity Research) → timing operativo pre/post-catalyst. "
+                "7. M&A OPTIONALITY (Investment Banking) → confidence booster non-tecnico se deal flow attivo. "
+                "8. R:R VALIDATION (Wealth Management) → R:R <1:1.5 forza riduzione size o NO TRADE. "
                 "\n\nFormato verdetto: IC Memo professionale con: "
                 "Executive Summary → Bias → Confluence → Entry/SL/TP con fonte → "
                 "Risk Profile → Scenario Analysis → Exit Conditions. "
@@ -287,12 +341,39 @@ class AgnoMacroExpert:
             instructions=[
                 "Leggi la SINTESI STRUTTURATA di ogni specialista (sezione primaria). "
                 "Consulta i DETTAGLI COMPLETI solo per trovare prezzi specifici non presenti in sintesi. "
-                "PLUGIN FINANZIARI V8 — usa come CONTESTO e moltiplicatori di confidence: "
-                "Core Financial: valida se prezzo attuale è giustificato da fondamentali (DCF, comps, FCF yield). "
-                "Equity Research: verifica timing — catalyst imminente, earnings stance, analyst revision momentum. "
-                "Investment Banking: considera M&A optionality e deal flow come confidence booster non-tecnico. "
-                "Private Equity: usa DD checklist score e IC memo verdict per validare business quality del setup. "
-                "Wealth Management: usa R:R validato e position sizing consigliato per calibrare la raccomandazione.",
+
+                "PLUGIN FINANZIARI V8 — regole di weighting esplicite per ciascun plugin: "
+
+                "CORE FINANCIAL: valida se prezzo attuale è giustificato da fondamentali. "
+                "→ Bias Fondamentale Bullish + prezzo < Target DCF Medio: +1 confidence al setup. "
+                "→ Prezzo > Target DCF Bull: segnala 'Rischio overvaluation fondamentale' nel verdetto. "
+                "→ FCF Quality Bassa o negativa: riduci confidence di 1 livello. "
+
+                "EQUITY RESEARCH: determina il timing operativo e la qualità del catalyst. "
+                "→ Timing Operativo 'Pre-catalyst': finestra ottimale — +1 confidence se allineato al bias. "
+                "→ Earnings Stance 'Miss' o Thesis Status 'Rotta': segnala 'THESIS DETERIORATA' e verifica NO TRADE. "
+                "→ Analyst Revision Trend 'Downgrade': riduzione confidence autonoma indipendente dai tecnici. "
+
+                "PRIVATE EQUITY: valida la qualità intrinseca del business sottostante. "
+                "→ DD Score 'Superata (≥8/10)' + IC Memo Verdict 'Invest' + Business Quality 'Alta': "
+                "  +1 confidence — business quality conferma la tesi tecnica. "
+                "→ DD Score 'Parziale (5-7/10)': nessuna variazione confidence — usa come context neutro. "
+                "→ DD Score 'Fallita (<5/10)' o IC Memo Verdict 'Pass': "
+                "  segnala esplicitamente 'QUALITÀ BUSINESS DEBOLE [PE]' nel verdetto — riduci confidence. "
+                "→ KPI Alert 'Sì': segnala 'DETERIORAMENTO KPI FONDAMENTALE [PE]' — riduci confidence. "
+                "→ AI Readiness 'Laggard': fattore di rischio settoriale — annota nel Risk Profile. "
+
+                "INVESTMENT BANKING: considera M&A optionality come confidence booster non-tecnico. "
+                "→ M&A Target Score 'Alto' + Deal Flow Settoriale 'Attivo': "
+                "  +1 confidence come optionality non ancora prezzata dal mercato. "
+                "→ Regulatory Risk 'Alto': fattore di rischio — annota in Exit Conditions. "
+
+                "WEALTH MANAGEMENT: R:R e position sizing sono VINCOLANTI per la raccomandazione finale. "
+                "→ R:R Verdict 'Accettabile (≥1:2)': conferma qualità setup — usa Scenario Bull/Base/Bear per Scenario Analysis. "
+                "→ R:R Verdict 'Subottimale (1:1.5-2)': segnala nel verdetto — riduci size raccomandata. "
+                "→ R:R Verdict 'Non accettabile (<1:1.5)': scrivi 'R:R INSUFFICIENTE [WM]' — NO TRADE o size minima. "
+                "→ Position Size Consigliata 'NO TRADE' da WM: riporta nel verdetto come raccomandazione WM esplicita. "
+                "→ Scenario Bull/Base/Bear: usa direttamente per popolare la sezione Scenario Analysis del verdetto.",
 
                 "REGOLA CONFLUENZA — calcola il confluence score correttamente: "
                 "i valori numerici precalcolati (RSI, MACD, Fibonacci, Pivot Points, medie mobili, Bollinger) "
@@ -319,6 +400,24 @@ class AgnoMacroExpert:
                 "In quel caso riduci la confidence ma NON forzare NO TRADE automaticamente. "
                 "Il trade resta possibile se il setup tecnico è chiaro, il rischio è controllabile "
                 "e il Volume Agent NON ha emesso veto esplicito.",
+
+                "REGOLA PE WEIGHTING — applica questa logica dopo aver letto la SINTESI del Private Equity Analyst: "
+                "Calcola il PE Confidence Adjustment prima di produrre il verdetto finale: "
+                "  DD Score Superata (≥8/10) → +1 (business quality confermata). "
+                "  DD Score Parziale (5-7/10) → 0 (neutro). "
+                "  DD Score Fallita (<5/10)   → -1 (business quality non confermata). "
+                "  IC Memo Verdict 'Invest'   → moltiplicatore positivo: segnala nel verdetto. "
+                "  IC Memo Verdict 'Pass'     → moltiplicatore negativo: segnala 'PASS [PE]' nel verdetto. "
+                "  IC Memo Verdict 'Monitor'  → nessuna variazione — includi nota di cautela. "
+                "  KPI Alert 'Sì'             → -1 aggiuntivo se deterioramento KPI materiale. "
+                "Riporta il PE Confidence Adjustment calcolato nella sezione Gestione Rischio del verdetto: "
+                "  'PE Adjustment: +1 / 0 / -1 — [motivazione in 1 frase]'. "
+                "Se Private Equity non disponibile o disabilitato: scrivi 'PE: N/D — skip adjustment'.",
+
+                "REGOLA WM BINDING — la raccomandazione Wealth Management è VINCOLANTE sul sizing: "
+                "Position Size Consigliata da WM agent SOVRASCRIVE qualsiasi stima interna del verdict agent. "
+                "Trascrivi nel campo 'Raccomandazione dimensionamento' il valore esatto fornito da WM. "
+                "Se WM non disponibile: calcola size autonomamente con Fixed Risk 1% come default.",
 
                 "Per i livelli di prezzo (Entry/SL/TP) usa ESCLUSIVAMENTE prezzi forniti dagli specialisti. "
                 "Se un livello non è stato fornito esplicitamente in sintesi, cercalo nei dettagli completi. "
@@ -383,6 +482,46 @@ class AgnoMacroExpert:
         )
 
     @staticmethod
+    def _validate_plugin_sintesi(sintesi_text: str, agent_name: str) -> str:
+        """
+        Valida che la SINTESI OPERATIVA di un plugin agent V8 contenga tutti i campi
+        obbligatori definiti in _PLUGIN_REQUIRED_FIELDS.
+
+        Se campi mancanti:
+          - logga warning con lista campi assenti
+          - appende blocco diagnostico al testo (visibile al verdict agent)
+
+        Agenti tecnici (Pattern/Trend/SR/Volume) → skip (nessuna regola definita).
+        Restituisce sintesi_text eventualmente augmentato.
+        """
+        required = AgnoMacroExpert._PLUGIN_REQUIRED_FIELDS.get(agent_name)
+        if not required:
+            return sintesi_text  # agente tecnico — skip validation
+
+        missing = []
+        for field in required:
+            # Cerca "**Campo**:" case-insensitive nell'output estratto
+            pattern = rf'\*\*{re.escape(field)}\*\*\s*:'
+            if not re.search(pattern, sintesi_text, re.IGNORECASE):
+                missing.append(field)
+
+        if missing:
+            logger.warning(
+                f"[VALIDATE SINTESI] {agent_name}: {len(missing)} campi mancanti "
+                f"in SINTESI OPERATIVA: {', '.join(missing)}"
+            )
+            warning_block = (
+                f"\n\n⚠️ VALIDAZIONE [{agent_name}]: "
+                f"Campi obbligatori assenti nella SINTESI OPERATIVA: "
+                + ", ".join(f"**{f}**" for f in missing)
+                + ". Il verdict agent riceve informazioni incomplete per questi campi."
+            )
+            return sintesi_text + warning_block
+
+        logger.debug(f"[VALIDATE SINTESI] {agent_name}: tutti i campi obbligatori presenti ✓")
+        return sintesi_text
+
+    @staticmethod
     def _has_explicit_volume_veto(volume_text: str) -> bool:
         """
         Rileva il veto esplicito del VolumeAgent.
@@ -402,9 +541,24 @@ class AgnoMacroExpert:
         ]
         return any(p in text for p in hard_veto_patterns)
 
-    def analizza(self, query="Analizza l'attuale scenario globale", start_date=None, end_date=None, symbol=None, last_price=None):
+    def analizza(self, query="Analizza l'attuale scenario globale", start_date=None, end_date=None, symbol=None, last_price=None, macro_data=None):
         if not symbol:
             symbol = query.split()[0]
+
+        # --- FRED + FMP macro data section ---
+        macro_data_section = ""
+        if macro_data:
+            try:
+                from agents.data_enricher import DataEnricher
+                macro_data_section = (
+                    "\n\n---\n"
+                    "DATI MACRO QUANTITATIVI (FRED + FMP + DataEnricher) — usa questi valori numerici reali:\n"
+                    + DataEnricher.format_for_agent(macro_data)
+                    + "\n[Fonte: DataEnricher V7 — FRED/FMP/YFinance. Priorità su stime qualitative.]\n---\n"
+                )
+                logger.info(f"[AGNO MACRO] macro_data iniettato: FRED={len(macro_data.get('fred', {}))}, VIX={macro_data.get('vix', {}).get('current', 'N/D')}")
+            except Exception as e:
+                logger.warning(f"[AGNO MACRO] format macro_data fallito: {e}")
 
         yfinance_section = ""
         if start_date:
@@ -452,6 +606,7 @@ class AgnoMacroExpert:
         enriched_query = f"""PERIODO DI ANALISI (DA USARE PER I TOOL ALPACA E DUCKDUCKGO): {start_date or 'non specificato'} → {end_date or 'oggi'}
 {duckduckgo_instruction}
 {yfinance_section}
+{macro_data_section}
 QUERY: {query}"""
 
         logger.info(f"[AGNO MACRO] Avvio analisi: {symbol} | {start_date} → {end_date}")
@@ -480,7 +635,9 @@ QUERY: {query}"""
             contenuto = results_tech.get(nome_spec, "")
             if contenuto and contenuto not in ("Analisi Disattivata", "N/D"):
                 almeno_una = True
-                sintesi_strutturata += self._extract_sintesi(contenuto, nome_spec) + "\n\n"
+                sintesi_block = self._extract_sintesi(contenuto, nome_spec)
+                sintesi_block = self._validate_plugin_sintesi(sintesi_block, nome_spec)
+                sintesi_strutturata += sintesi_block + "\n\n"
                 sintesi_tecnica_completa += f"\n--- {nome_spec} (output completo) ---\n{contenuto}\n"
 
         if not almeno_una:
@@ -592,8 +749,24 @@ REGOLE OBBLIGATORIE:
 - Ogni prezzo deve avere la sua fonte tra parentesi quadre.
 - Se un livello non è stato fornito da nessun agente: scrivi '[nessun agente ha fornito questo livello]'.
 - Inizia direttamente con '**Bias Primario**:'.
+- NON aggiungere intestazioni come 'Verdetto Finale', 'Output', 'Analisi' o simili prima di '**Bias Primario**:'.
+- NON ripetere, riepilogare o echeggiare il contenuto degli agenti specialisti nel tuo output.
+- NON includere sezioni come '## ANALISI TEAM', '## SINTESI OPERATIVA' degli specialisti nel tuo output.
+- Il tuo output deve contenere SOLO il verdetto nel formato specificato sopra. Nient'altro.
 """
 
         logger.info(f"[AGNO MACRO] Generazione verdetto finale per {nome_asset} (proiezione al {projection_end_date or 'N/D'})...")
         response = self.verdict_agent.run(query)
-        return response.content
+        raw_content = response.content
+
+        # Post-processing: taglia qualsiasi preamble prima di "**Bias Primario**:"
+        # Il modello a volte aggiunge intestazioni o ripete il contesto prima del verdetto.
+        bias_marker = re.search(r'\*\*Bias\s+Primario\*\*', raw_content)
+        if bias_marker and bias_marker.start() > 0:
+            trimmed = raw_content[bias_marker.start():]
+            logger.debug(
+                f"[AGNO MACRO] Preamble rimosso ({bias_marker.start()} char): "
+                f"{raw_content[:min(100, bias_marker.start())].strip()!r}"
+            )
+            return trimmed
+        return raw_content

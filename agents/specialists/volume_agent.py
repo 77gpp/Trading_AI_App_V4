@@ -82,15 +82,14 @@ class VolumeAgent:
             ),
             instructions=[
                 # ── ORDINE RISPOSTA ─────────────────────────────────────────
-                "STRUTTURA RISPOSTA OBBLIGATORIA — rispetta quest'ordine esatto senza eccezioni: "
-                "1. ## SINTESI OPERATIVA (PRIMA di tutto il resto — vedi campi obbligatori sotto) "
-                "2. ## 🛠️ STRUMENTI UTILIZZATI "
-                "3. Analisi VSA bar-by-bar (ultime 5-20 barre per timeframe) "
-                "4. Fase Wyckoff e narrativa istituzionale. "
-                "Non scrivere nulla prima della ## SINTESI OPERATIVA.",
+                "STRUTTURA RISPOSTA — FASE 1 (analisi skill e dati): "
+                "1. ## 🛠️ STRUMENTI UTILIZZATI "
+                "2. Analisi VSA bar-by-bar (ultime 5-20 barre per timeframe) "
+                "3. Fase Wyckoff e narrativa istituzionale. "
+                "FASE 2 (chiamata separata): ## SINTESI OPERATIVA — prodotta su richiesta esplicita.",
 
                 # ── SINTESI OPERATIVA ────────────────────────────────────────
-                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi questa sezione per prima, "
+                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (prodotta SOLO quando esplicitamente richiesta, "
                 "con esattamente questi campi nell'ordine indicato, nessuno omesso): "
                 "- **Bias**: Bullish / Bearish / Neutrale "
                 "- **Struttura**: HH+HL / LH+LL / Laterale / Transizione "
@@ -262,20 +261,56 @@ Applica i 5 layer della Skill (L1-L5) per ogni segnale VSA rilevante.
 RICORDA: ELEVATO è riservato a divergenze concrete e verificabili sui dati.
 L'incertezza va dichiarata come INCERTO — non come ELEVATO.
 
-ORDINE RISPOSTA OBBLIGATORIO (nessuna eccezione):
-1. ## SINTESI OPERATIVA — tutti i campi obbligatori, PRIMA di qualsiasi altra sezione
-2. ## 🛠️ STRUMENTI UTILIZZATI — stati ✅ / 🔍 / ⛔ per ogni tecnica della FOCUS SKILLS
-3. Analisi VSA bar-by-bar (ultime 5-20 barre per timeframe)
-4. Fase Wyckoff e narrativa istituzionale
+ORDINE RISPOSTA OBBLIGATORIO — FASE 1 (analisi):
+1. ## 🛠️ STRUMENTI UTILIZZATI — stati ✅ / 🔍 / ⛔ per ogni tecnica della FOCUS SKILLS
+2. Analisi VSA bar-by-bar (ultime 5-20 barre per timeframe)
+3. Fase Wyckoff e narrativa istituzionale
 
-Non scrivere nulla prima della ## SINTESI OPERATIVA.
+STOP dopo la sezione 3. NON scrivere ## SINTESI OPERATIVA — verrà prodotta in Fase 2 separata.
 """
+        _phase2_prompt = (
+            "Hai appena completato l'analisi volumetrica VSA/Wyckoff "
+            "(STRUMENTI UTILIZZATI, analisi Bar-by-Bar, Fase Wyckoff).\n"
+            "Ora scrivi ESCLUSIVAMENTE la sezione finale, basandoti sui risultati dell'analisi precedente:\n\n"
+            "## SINTESI OPERATIVA\n\n"
+            "Campi obbligatori (nessuno può essere omesso):\n"
+            "- **Bias**: Bullish / Bearish / Neutrale\n"
+            "- **Struttura**: HH+HL / LH+LL / Laterale / Transizione\n"
+            "- **Fase Wyckoff**: Accumulazione / Markup / Distribuzione / Markdown / Transizione\n"
+            "- **Segnale VSA Dominante**: [NomeTecnica — libro — timeframe]\n"
+            "- **Segnale Chiave**: [tecnica principale — libro — timeframe]\n"
+            "- **Livello Entry**: [prezzo numerico oppure 'non disponibile']\n"
+            "- **Livello Stop Loss**: [prezzo numerico oppure 'non disponibile']\n"
+            "- **Livello Target 1**: [prezzo numerico oppure 'non disponibile']\n"
+            "- **Livello Target 2**: [prezzo numerico oppure 'non disponibile']\n"
+            "- **Qualità Segnale**: Alta / Media / Bassa\n"
+            "- **Stato Volume**: Confermato / Incerto / Debole / Rischio Elevato\n"
+            "- **Validazione Specialisti**: CONFERMA / INCERTO / DIVERGENZA\n"
+            "- **Livello di Rischio**: NORMALE / INCERTO / ELEVATO\n"
+            "- **Motivazione** (OBBLIGATORIA se INCERTO o ELEVATO): spiegazione precisa in 2-3 frasi\n"
+            "- **Condizione per Rivalutazione** (OBBLIGATORIA se ELEVATO): "
+            "[condizione volumetrica specifica che cambierebbe il giudizio]\n"
+            "- **Motivo Finale**: [2 frasi massimo, concrete e operative]\n\n"
+            "Inizia DIRETTAMENTE con '## SINTESI OPERATIVA'. "
+            "NON ripetere le sezioni precedenti. NON aggiungere altro testo."
+        )
         try:
-            response = self.agent.run(prompt)
-            if not response.content:
-                logger.error("[VOLUME AGENT] Risposta vuota dall'agente.")
-                return "❌ ERRORE [Volume Agent]: risposta vuota dal modello."
-            return response.content
+            # FASE 1: STRUMENTI + bar-by-bar + Wyckoff
+            response1 = self.agent.run(prompt)
+            if not response1.content:
+                logger.error("[VOLUME AGENT] Fase 1: risposta vuota.")
+                return "❌ ERRORE [Volume Agent]: risposta vuota dal modello (Fase 1)."
+
+            sections_text = response1.content
+            logger.info("[VOLUME AGENT] Fase 1 completata — avvio Fase 2 (SINTESI OPERATIVA)...")
+
+            # FASE 2: SINTESI OPERATIVA evidence-based dalle sezioni prodotte in Fase 1
+            response2 = self.agent.run(_phase2_prompt)
+            if not response2.content:
+                logger.warning("[VOLUME AGENT] Fase 2 (SINTESI) vuota — restituzione solo Fase 1.")
+                return sections_text
+
+            return sections_text + "\n\n" + response2.content
         except Exception as e:
             logger.error(f"[VOLUME AGENT] Errore durante l'analisi: {e}")
             raise

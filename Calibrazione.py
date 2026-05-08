@@ -145,11 +145,14 @@ MACRO_ANALIZZA_SKILL_DIRS = [
 # self.verdict_agent → sintetizza_verdetto() → Verdetto investment-grade
 # Framework decisionale professionale; sizing delegate a WealthManagement
 MACRO_VERDICT_SKILL_DIRS = [
-    os.path.join(SKILLS_LIBRARY_DIR, "dd_meeting_prep"),       # No-trade filter + checklist
-    os.path.join(SKILLS_LIBRARY_DIR, "ic_memo"),               # Formato IC memo professionale
-    os.path.join(SKILLS_LIBRARY_DIR, "returns_analysis"),      # Scenari R:R target
-    os.path.join(SKILLS_LIBRARY_DIR, "presentation_template"), # Output HTML strutturato
-    os.path.join(SKILLS_LIBRARY_DIR, "financial_plan"),        # Scenari bull/base/bear
+    # trading-verdict-synthesizer già caricato via VERDICT_SKILL_DIR in agno_macro_expert.py — non duplicare
+    os.path.join(SKILLS_LIBRARY_DIR, "conditional_setup_synthesis"),   # Setup condizionali NO TRADE con trigger prezzo+volume
+    os.path.join(SKILLS_LIBRARY_DIR, "technical_analysis_multiple_timeframes"),  # Shannon: MTF hierarchy, staging, context alignment
+    os.path.join(SKILLS_LIBRARY_DIR, "dd_meeting_prep"),               # No-trade filter + checklist
+    os.path.join(SKILLS_LIBRARY_DIR, "ic_memo"),                       # Formato IC memo professionale
+    os.path.join(SKILLS_LIBRARY_DIR, "returns_analysis"),              # Scenari R:R target
+    os.path.join(SKILLS_LIBRARY_DIR, "presentation_template"),         # Output HTML strutturato
+    os.path.join(SKILLS_LIBRARY_DIR, "financial_plan"),                # Scenari bull/base/bear
 ]
 
 # ---------------------------------------------------------------------------

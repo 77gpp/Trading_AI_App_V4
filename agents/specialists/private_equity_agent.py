@@ -87,13 +87,17 @@ class PrivateEquityAgent:
             ),
             instructions=[
                 "STRUTTURA RISPOSTA OBBLIGATORIA — rispetta quest'ordine esatto: "
-                "1. ## SINTESI OPERATIVA (PRIMA di tutto) "
-                "2. ## Pre-Trade Due Diligence Checklist (10 item) "
-                "3. ## IC Memo — Tesi Formale del Trade "
-                "4. ## KPI Monitor e Value Creation Assessment "
-                "5. ## Deal Sourcing — Opportunità nel Settore",
+                "1. ## Pre-Trade Due Diligence Checklist (10 item) "
+                "2. ## IC Memo — Tesi Formale del Trade "
+                "3. ## KPI Monitor e Value Creation Assessment "
+                "4. ## Deal Sourcing — Opportunità nel Settore "
+                "5. ## SINTESI OPERATIVA (ULTIMA — dopo tutte le sezioni precedenti)",
 
-                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi per primo, nessuno omessi): "
+                "FORMATO SEZIONI — ogni sezione di analisi deve iniziare con questa riga strutturata: "
+                "> **Segnale**: [Bullish/Bearish/Neutrale] | **Metrica chiave**: [valore o N/D] | **Confidence**: [Alta/Media/Bassa] "
+                "Poi procedi con l'analisi dettagliata della sezione.",
+
+                "## SINTESI OPERATIVA — CAMPI OBBLIGATORI (scrivi per ULTIMO, dopo aver completato tutte le sezioni): "
                 "- **Bias PE**: Bullish (tesi solida) / Bearish (tesi debole) / Neutrale "
                 "- **DD Score**: Superata (≥8/10) / Parziale (5-7/10) / Fallita (<5/10) "
                 "- **Item Critico DD**: [item più debole della checklist] "
@@ -106,7 +110,7 @@ class PrivateEquityAgent:
                 "- **Value Creation Levers**: [1-2 leve principali identificate] "
                 "- **Qualità Segnale**: Alta / Media / Bassa "
                 "- **Motivo Finale**: [2 frasi max, concrete] "
-                "NON omettere nessun campo. NON scrivere altro prima di questa sezione.",
+                "NON omettere nessun campo. Questa è la sintesi evidence-based di tutte le sezioni precedenti.",
 
                 "REGOLA IC MEMO: struttura sempre con: "
                 "(1) Executive Summary in 3 bullet, "
@@ -132,15 +136,13 @@ class PrivateEquityAgent:
                 "Per MATERIE PRIME: DD check su supply chain, geopolitica, capex ciclo. "
                 "IC Memo basato su tesi macro e supply/demand gap.",
 
-                "SKILL OBBLIGATORIE — consulta queste skill per nome nei rispettivi step: "
-                "(1) 'dd_meeting_prep' → Step 1 DD checklist 10 item; "
-                "(2) 'ic_memo' → Step 2 IC Memo formale; "
-                "(3) 'portfolio_monitoring' → Step 3 KPI alert deterioramento; "
-                "(4) 'value_creation_plan' → Step 4 leve value creation; "
-                "(5) 'unit_economics' → Step 5 LTV/CAC Rule of 40 (se SaaS/tech); "
-                "(6) 'deal_sourcing' → Step 6 opportunità settore; "
-                "(7) 'ai_readiness' → valutazione AI advantage/disruption risk. "
-                "Non saltare nessuna di queste invocazioni.",
+                "SKILL OBBLIGATORIE — esegui ciascuna skill nell'ordine indicato, "
+                "producendo la sezione corrispondente con riga strutturata iniziale: "
+                "(1) 'dd_meeting_prep' → ## Pre-Trade Due Diligence Checklist (10 item); "
+                "(2) 'ic_memo' → ## IC Memo — Tesi Formale del Trade; "
+                "(3) 'portfolio_monitoring' + 'value_creation_plan' + 'unit_economics' + 'ai_readiness' → ## KPI Monitor e Value Creation Assessment; "
+                "(4) 'deal_sourcing' → ## Deal Sourcing — Opportunità nel Settore. "
+                "Dopo aver completato TUTTE le sezioni: scrivi ## SINTESI OPERATIVA come ultima sezione.",
 
                 "Rispondi sempre in italiano in modo professionale e strutturato.",
             ],
@@ -247,21 +249,53 @@ COMPITO — Private Equity Analysis:
 5. Se asset SaaS/tech: calcola/stima Unit Economics (LTV/CAC, Rule of 40)
 6. Deal sourcing: ci sono altri asset simili nel settore con profilo migliore?
 
-ORDINE RISPOSTA OBBLIGATORIO:
-1. ## SINTESI OPERATIVA — tutti i campi, PRIMA di qualsiasi altra sezione
-2. ## Pre-Trade Due Diligence Checklist (10 item)
-3. ## IC Memo — Tesi Formale del Trade
-4. ## KPI Monitor e Value Creation Assessment
-5. ## Deal Sourcing — Opportunità nel Settore
+ORDINE RISPOSTA OBBLIGATORIO — FASE 1 (esecuzione skill e sezioni di analisi):
+1. ## Pre-Trade Due Diligence Checklist (10 item) — esegui skill 'dd_meeting_prep'
+2. ## IC Memo — Tesi Formale del Trade — esegui skill 'ic_memo'
+3. ## KPI Monitor e Value Creation Assessment — esegui skill 'portfolio_monitoring' + 'value_creation_plan' + 'unit_economics' + 'ai_readiness'
+4. ## Deal Sourcing — Opportunità nel Settore — esegui skill 'deal_sourcing'
 
-Non scrivere nulla prima della ## SINTESI OPERATIVA.
+Ogni sezione inizia con: > **Segnale**: X | **Metrica chiave**: Y | **Confidence**: Z
+STOP dopo la sezione 4. NON scrivere ## SINTESI OPERATIVA — verrà prodotta in Fase 2 separata.
 """
+        _phase2_prompt = (
+            "Hai appena completato le 4 sezioni di analisi private equity "
+            "(Due Diligence Checklist, IC Memo, KPI Monitor, Deal Sourcing).\n"
+            "Ora scrivi ESCLUSIVAMENTE la sezione finale, basandoti sui risultati delle sezioni precedenti:\n\n"
+            "## SINTESI OPERATIVA\n\n"
+            "Campi obbligatori (nessuno può essere omesso):\n"
+            "- **Bias PE**: Bullish (tesi solida) / Bearish (tesi debole) / Neutrale\n"
+            "- **DD Score**: Superata (≥8/10) / Parziale (5-7/10) / Fallita (<5/10)\n"
+            "- **Item Critico DD**: [item più debole della checklist]\n"
+            "- **IC Memo Verdict**: Invest / Pass / Monitor\n"
+            "- **Business Quality**: Alta / Media / Bassa\n"
+            "- **Competitive Moat**: Forte / Moderato / Debole / N/D\n"
+            "- **KPI Alert**: Sì [specificare deterioramento] / No\n"
+            "- **Unit Economics**: Positivi / Negativi / N/A (non SaaS)\n"
+            "- **AI Readiness**: Leader / Follower / Laggard / N/A\n"
+            "- **Value Creation Levers**: [1-2 leve principali identificate]\n"
+            "- **Qualità Segnale**: Alta / Media / Bassa\n"
+            "- **Motivo Finale**: [2 frasi max, concrete]\n\n"
+            "Inizia DIRETTAMENTE con '## SINTESI OPERATIVA'. "
+            "NON ripetere le sezioni precedenti. NON aggiungere altro testo."
+        )
         try:
-            response = self.agent.run(prompt)
-            if not response.content:
-                logger.error("[PRIVATE EQUITY] Risposta vuota.")
-                return "❌ ERRORE [Private Equity Agent]: risposta vuota dal modello."
-            return response.content
+            # FASE 1: esecuzione skill + sezioni di analisi
+            response1 = self.agent.run(prompt)
+            if not response1.content:
+                logger.error("[PRIVATE EQUITY] Fase 1: risposta vuota.")
+                return "❌ ERRORE [Private Equity Agent]: risposta vuota dal modello (Fase 1)."
+
+            sections_text = response1.content
+            logger.info("[PRIVATE EQUITY] Fase 1 completata — avvio Fase 2 (SINTESI OPERATIVA)...")
+
+            # FASE 2: SINTESI OPERATIVA evidence-based dalle sezioni prodotte in Fase 1
+            response2 = self.agent.run(_phase2_prompt)
+            if not response2.content:
+                logger.warning("[PRIVATE EQUITY] Fase 2 (SINTESI) vuota — restituzione solo Fase 1.")
+                return sections_text
+
+            return sections_text + "\n\n" + response2.content
         except Exception as e:
             logger.error(f"[PRIVATE EQUITY] Errore durante l'analisi: {e}")
             raise
